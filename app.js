@@ -223,7 +223,10 @@
       btn.addEventListener('click', () => {
         state.topic = topic;
         state.mistakesOnly = false;
+        ctx.lastEntry = null;
         ctx.lastTopic = topic === 'הכל' ? null : topic;
+        activeQuestion = null;
+        awaitingNext = false;
         saveState();
         updateChrome();
         closeMobileDrawer();
@@ -607,11 +610,24 @@
     botReply(`💡 רמז: ${activeQuestion.hint || 'נסי לחשוב על המושג המרכזי בשאלה.'}`, 'רמז');
   }
 
-  // Fuzzy multi-match Knowledge Base search
+  // Stop-words that appear across many civics/JS topics and should NOT cause cross-topic confusion
+  const STOP_WORDS = new Set([
+    'מה', 'זה', 'זו', 'זאת', 'הוא', 'היא', 'של', 'על', 'את', 'עם', 'אל', 'מן', 'בין', 'לעומת', 'מול',
+    'איך', 'למה', 'מתי', 'איפה', 'איזה', 'איזו', 'תסביר', 'הסבר', 'הגדרה', 'ניסוח', 'דוגמה', 'דוגמא',
+    'חוק', 'חוקי', 'חוקים', 'מדינה', 'מדינת', 'ישראל', 'בישראל', 'זכות', 'זכויות', 'עיקרון', 'עקרון',
+    'עקרונות', 'רשות', 'רשויות', 'דמוקרטיה', 'דמוקרטי', 'דמוקרטית', 'דמוקרטיים', 'יהודי', 'יהודית',
+    'יהודיים', 'שיטת', 'סוגי', 'היבט', 'נושא', 'פרק', 'בגרות', 'שאלה', 'מושג', 'תפקידי', 'תפקיד'
+  ]);
+
+  // Strict subject-scoped, stop-word-safe Knowledge Base search
   function findKnowledgeMatches(normText) {
     const rawTokens = normText.split(' ').filter(w => w.length >= 2);
-    const tokens = rawTokens.map(stripHePrefix);
-    const kb = getKnowledge();
+    const meaningfulTokens = rawTokens
+      .map(stripHePrefix)
+      .filter(w => w.length >= 2 && !STOP_WORDS.has(w));
+
+    // Stay strictly inside the currently selected subject (never mix Civics & JS!)
+    const kb = getKnowledge().filter(entry => entry.subject === state.subject);
 
     const scored = kb.map(entry => {
       let score = 0;
@@ -620,24 +636,33 @@
       entry.triggers.forEach(tr => {
         const nt = normalizeText(tr);
         if (normText.includes(nt)) {
-          score += nt.length >= 5 ? 8 : 5;
-        } else {
-          const trWords = nt.split(' ').filter(w => w.length >= 2).map(stripHePrefix);
+          // Exact phrase match gets strong priority (longer phrases beat shorter ones)
+          score += nt.includes(' ') ? 16 : (nt.length >= 5 ? 10 : 7);
+        } else if (meaningfulTokens.length > 0) {
+          const trWords = nt
+            .split(' ')
+            .map(stripHePrefix)
+            .filter(w => w.length >= 3 && !STOP_WORDS.has(w));
+
           trWords.forEach(tw => {
-            if (tokens.some(tk => tk === tw || isCloseWord(tk, tw))) {
-              score += 2.5;
+            if (meaningfulTokens.some(tk => tk === tw || isCloseWord(tk, tw))) {
+              score += 3;
             }
           });
         }
       });
 
-      tokens.forEach(tk => {
-        if (tk.length >= 3 && titleNorm.includes(tk)) score += 1.5;
+      meaningfulTokens.forEach(tk => {
+        if (tk.length >= 3 && titleNorm.includes(tk)) score += 2;
       });
 
-      if (entry.subject === state.subject && score > 0) score += 1;
+      // Small boost if user explicitly filtered a specific topic in the sidebar
+      if (state.topic !== 'הכל' && entry.relatedTopic === state.topic && score > 0) {
+        score += 2;
+      }
+
       return { entry, score };
-    }).filter(x => x.score >= 2.5).sort((a, b) => b.score - a.score);
+    }).filter(x => x.score >= 3).sort((a, b) => b.score - a.score);
 
     return scored;
   }
@@ -889,12 +914,19 @@
       return;
     }
 
-    // 10. Secondary search inside all questions/explanations
-    const rawTokens = norm.split(' ').filter(w => w.length >= 3).map(stripHePrefix);
-    const allQs = [...getBank('civics'), ...getBank('js'), ...state.customQuestions];
+    // 10. Secondary search strictly inside current subject's questions/explanations
+    const rawTokens = norm
+      .split(' ')
+      .map(stripHePrefix)
+      .filter(w => w.length >= 3 && !STOP_WORDS.has(w));
+    let subjectQs = getBank(state.subject);
+    if (state.topic !== 'הכל') {
+      const topicQs = subjectQs.filter(q => q.topic === state.topic);
+      if (topicQs.length > 0) subjectQs = topicQs;
+    }
     let bestQ = null;
     let bestQScore = 0;
-    allQs.forEach(q => {
+    subjectQs.forEach(q => {
       const hay = normalizeText(`${q.topic} ${q.question} ${q.explanation || ''} ${q.modelAnswer || ''}`);
       let sc = 0;
       rawTokens.forEach(tk => { if (hay.includes(tk)) sc += 1; });
