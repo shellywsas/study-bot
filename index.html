@@ -4,100 +4,136 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>בוט תרגול · אזרחות ו-JavaScript</title>
-  <meta name="description" content="בוט תרגול בזק בצ'אט לבגרות באזרחות (מיקוד תשפ״ז) וליסודות JavaScript — עובד בחינם בטלפון ובמחשב." />
+  <meta name="description" content="בוט שיחה ותרגול לבגרות באזרחות (מיקוד תשפ״ז) וליסודות JavaScript — עובד בחינם במחשב ובטלפון." />
   <meta name="theme-color" content="#F4EDE0" id="metaThemeColor" />
 
-  <!-- Open Graph -->
   <meta property="og:title" content="בוט תרגול · אזרחות ו-JavaScript" />
-  <meta property="og:description" content="תרגול שאלות בגרות באזרחות (מיקוד תשפ״ז) וקטעי קוד ב-JavaScript בצ'אט מהיר וחכם." />
+  <meta property="og:description" content="התכתבי עם הבוט, שאלי שאלות על החומר ותרגלי לבגרות באזרחות וליסודות JavaScript." />
   <meta property="og:type" content="website" />
 
   <!-- Inline SVG Favicon -->
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23C2410C'/%3E%3Cpath d='M18 22h28a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H30l-9 7v-7h-3a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4z' fill='%23FFFDF9'/%3E%3Ccircle cx='26' cy='33' r='2.8' fill='%23C2410C'/%3E%3Ccircle cx='34' cy='33' r='2.8' fill='%23C2410C'/%3E%3Ccircle cx='42' cy='33' r='2.8' fill='%23C2410C'/%3E%3C/svg%3E" />
   <link rel="manifest" href="manifest.webmanifest" />
 
-  <!-- Google Fonts: Gveret Levin (Hebrew) + JetBrains Mono (Code) -->
+  <!-- Clean Readable Fonts: Heebo (Hebrew UI) + JetBrains Mono (Code) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Gveret+Levin&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <a href="#chatLog" class="skip-link visually-hidden">דלגי לצ'אט התרגול</a>
+  <a href="#chatLog" class="skip-link visually-hidden">דלגי לשיחה עם הבוט</a>
 
-  <div class="app-shell">
-    <!-- Header -->
-    <header class="top-bar">
-      <div class="top-bar-row">
+  <div class="workspace">
+    <!-- Desktop Sidebar / Mobile Drawer -->
+    <aside id="sidebar" class="sidebar" aria-label="ניווט ונושאים">
+      <div class="sidebar-top">
         <div class="brand">
           <span class="brand-dot" aria-hidden="true"></span>
-          <h1 id="appTitle">בוט תרגול · אזרחות</h1>
+          <span class="brand-name">בוט לימודים</span>
+        </div>
+        <button type="button" id="closeSidebarBtn" class="icon-btn mobile-only" aria-label="סגירת תפריט">✕</button>
+      </div>
+
+      <nav class="subject-list" aria-label="בחירת מקצוע">
+        <button type="button" class="subject-item" data-subject="civics" aria-pressed="true">
+          <span class="subject-swatch swatch-civics" aria-hidden="true"></span>
+          <span class="subject-label">אזרחות · מיקוד תשפ״ז</span>
+        </button>
+        <button type="button" class="subject-item" data-subject="js" aria-pressed="false">
+          <span class="subject-swatch swatch-js" aria-hidden="true"></span>
+          <span class="subject-label" lang="en" dir="ltr">JavaScript</span>
+        </button>
+        <button type="button" class="subject-item" data-subject="custom" aria-pressed="false">
+          <span class="subject-swatch swatch-custom" aria-hidden="true"></span>
+          <span class="subject-label">השאלות שלי</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-heading">נושאים במקצוע</div>
+        <div id="topicList" class="topic-list"></div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="progress-card">
+          <div class="progress-row">
+            <span>רצף נוכחי</span>
+            <strong id="sideStreak">0</strong>
+          </div>
+          <div class="progress-row">
+            <span>תשובות נכונות</span>
+            <strong id="sideScore">0 / 0</strong>
+          </div>
+          <div class="progress-row">
+            <span>טעויות לחזרה</span>
+            <strong id="sideMistakes">0</strong>
+          </div>
         </div>
 
-        <div class="top-actions">
-          <span id="statsPill" class="stats-pill" aria-live="polite">רצף 0 · 0/0</span>
-          <button
-            type="button"
-            id="openToolsBtn"
-            class="icon-btn"
-            aria-label="נושאים, הוספת שאלה וגיבוי"
-            aria-haspopup="dialog"
-          >
+        <div class="sidebar-actions">
+          <button type="button" id="openToolsBtn" class="side-btn">הוספת שאלה / גיבוי</button>
+          <button type="button" id="clearChatBtn" class="side-btn ghost-btn">שיחה חדשה</button>
+        </div>
+      </div>
+    </aside>
+
+    <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+
+    <!-- Main Chat Area -->
+    <div class="chat-pane">
+      <header class="chat-header">
+        <div class="header-start">
+          <button type="button" id="openSidebarBtn" class="icon-btn mobile-only" aria-label="פתיחת תפריט ונושאים">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
               <line x1="4" y1="7" x2="20" y2="7"></line>
               <line x1="4" y1="12" x2="20" y2="12"></line>
               <line x1="4" y1="17" x2="20" y2="17"></line>
             </svg>
           </button>
+          <div>
+            <h1 id="appTitle">בוט אזרחות</h1>
+            <p id="appSubtitle" class="header-sub">שאלי כל שאלה על החומר, או בקשי שאתחיל לבחון אותך</p>
+          </div>
         </div>
-      </div>
 
-      <!-- Subject Tabs -->
-      <nav class="subject-nav" aria-label="בחירת מקצוע">
-        <button type="button" class="tab-btn" data-subject="civics" aria-pressed="true">אזרחות</button>
-        <button type="button" class="tab-btn" data-subject="js" aria-pressed="false" lang="en" dir="ltr">JavaScript</button>
-        <button type="button" class="tab-btn" data-subject="custom" aria-pressed="false">השאלות שלי</button>
-      </nav>
-    </header>
+        <div class="header-end">
+          <span id="statsPill" class="stats-pill" aria-live="polite">רצף 0 · 0/0</span>
+        </div>
+      </header>
 
-    <!-- Sub-topic & Mode Strip (compact, horizontally scrollable on mobile) -->
-    <div class="filter-strip" role="region" aria-label="סינון נושא">
-      <div id="topicChips" class="chip-row"></div>
+      <!-- Conversation Stream -->
+      <main id="chatLog" class="chat-log" tabindex="-1" aria-live="polite" aria-relevant="additions"></main>
+
+      <!-- Composer & Contextual Suggestions -->
+      <footer class="composer-wrap">
+        <div class="composer-inner">
+          <div id="quickChips" class="quick-chips"></div>
+
+          <form id="chatForm" class="composer-form" novalidate>
+            <label for="chatInput" class="visually-hidden">כתבי הודעה לבוט</label>
+            <input
+              id="chatInput"
+              name="message"
+              type="text"
+              class="composer-input"
+              placeholder="כתבי לבוט... (למשל: מה זה סטטוס קוו? / תבחן אותי / מה ההבדל בין הבחנה לאפליה?)"
+              autocomplete="off"
+              enterkeyhint="send"
+              maxlength="400"
+            />
+            <button type="submit" id="sendBtn" class="send-btn">שלחי</button>
+          </form>
+        </div>
+      </footer>
     </div>
-
-    <!-- Chat Stream -->
-    <main id="chatLog" class="chat-log" tabindex="-1" aria-live="polite" aria-relevant="additions"></main>
-
-    <!-- Composer Bar -->
-    <footer class="composer-bar">
-      <div class="quick-actions" id="quickActions">
-        <button type="button" id="hintBtn" class="chip-action">רמז</button>
-        <button type="button" id="mistakesBtn" class="chip-action">חזרה על טעויות (<span id="mistakesCount">0</span>)</button>
-        <button type="button" id="nextBtn" class="chip-action primary-chip" hidden>הבנתי · שאלה הבאה</button>
-      </div>
-
-      <form id="chatForm" class="composer-form" novalidate>
-        <label for="chatInput" class="visually-hidden">תשובה או פקודה לבוט</label>
-        <input
-          id="chatInput"
-          name="message"
-          type="text"
-          class="composer-input"
-          placeholder="הקלידי תשובה או פקודה (רמז / הבא / סיכום)..."
-          autocomplete="off"
-          enterkeyhint="send"
-          maxlength="400"
-        />
-        <button type="submit" id="sendBtn" class="send-btn">שלחי</button>
-      </form>
-    </footer>
   </div>
 
   <!-- Tools / Custom Question / Backup Dialog -->
   <dialog id="toolsDialog" class="modal-dialog" closedby="any" aria-labelledby="toolsTitle">
     <div class="modal-header">
-      <h1 id="toolsTitle" class="modal-title">הוספת שאלה וניהול</h1>
+      <h1 id="toolsTitle" class="modal-title">הוספת שאלה וגיבוי</h1>
       <button type="button" id="closeToolsBtn" class="icon-btn" aria-label="סגירת חלון">✕</button>
     </div>
 
@@ -106,7 +142,7 @@
         <h2 class="section-title">הוספת שאלה משלך</h2>
         <form id="addQuestionForm" class="stack-form" novalidate>
           <div class="field">
-            <label for="qTopic">נושא / תגית</label>
+            <label for="qTopic">נושא</label>
             <input id="qTopic" name="topic" type="text" required maxlength="60" placeholder="למשל: פסיכומטרי / תנ״ך / אזרחות" />
           </div>
 
@@ -119,7 +155,7 @@
             <label for="qType">סוג שאלה</label>
             <select id="qType" name="type">
               <option value="open">שאלה פתוחה (בדיקת מילות מפתח)</option>
-              <option value="mcq">שאלה אמריקאית (4 תשובות)</option>
+              <option value="mcq">שאלה אמריקאית (4 אפשרויות)</option>
             </select>
           </div>
 
@@ -186,11 +222,11 @@
     </form>
   </dialog>
 
-  <!-- Polite status announcer -->
   <div id="srStatus" class="visually-hidden" aria-live="polite"></div>
 
   <script src="data/civics.js"></script>
   <script src="data/javascript.js"></script>
+  <script src="data/knowledge.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
