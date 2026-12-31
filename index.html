@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl" data-theme="civics">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>בוט תרגול · אזרחות ו-JavaScript</title>
+  <meta name="description" content="בוט תרגול בזק בצ'אט לבגרות באזרחות (מיקוד תשפ״ז) וליסודות JavaScript — עובד בחינם בטלפון ובמחשב." />
+  <meta name="theme-color" content="#F4EDE0" id="metaThemeColor" />
+
+  <!-- Open Graph -->
+  <meta property="og:title" content="בוט תרגול · אזרחות ו-JavaScript" />
+  <meta property="og:description" content="תרגול שאלות בגרות באזרחות (מיקוד תשפ״ז) וקטעי קוד ב-JavaScript בצ'אט מהיר וחכם." />
+  <meta property="og:type" content="website" />
+
+  <!-- Inline SVG Favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23C2410C'/%3E%3Cpath d='M18 22h28a4 4 0 0 1 4 4v14a4 4 0 0 1-4 4H30l-9 7v-7h-3a4 4 0 0 1-4-4V26a4 4 0 0 1 4-4z' fill='%23FFFDF9'/%3E%3Ccircle cx='26' cy='33' r='2.8' fill='%23C2410C'/%3E%3Ccircle cx='34' cy='33' r='2.8' fill='%23C2410C'/%3E%3Ccircle cx='42' cy='33' r='2.8' fill='%23C2410C'/%3E%3C/svg%3E" />
+  <link rel="manifest" href="manifest.webmanifest" />
+
+  <!-- Google Fonts: Gveret Levin (Hebrew) + JetBrains Mono (Code) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Gveret+Levin&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <a href="#chatLog" class="skip-link visually-hidden">דלגי לצ'אט התרגול</a>
+
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="top-bar">
+      <div class="top-bar-row">
+        <div class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1 id="appTitle">בוט תרגול · אזרחות</h1>
+        </div>
+
+        <div class="top-actions">
+          <span id="statsPill" class="stats-pill" aria-live="polite">רצף 0 · 0/0</span>
+          <button
+            type="button"
+            id="openToolsBtn"
+            class="icon-btn"
+            aria-label="נושאים, הוספת שאלה וגיבוי"
+            aria-haspopup="dialog"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="7" x2="20" y2="7"></line>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <line x1="4" y1="17" x2="20" y2="17"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Subject Tabs -->
+      <nav class="subject-nav" aria-label="בחירת מקצוע">
+        <button type="button" class="tab-btn" data-subject="civics" aria-pressed="true">אזרחות</button>
+        <button type="button" class="tab-btn" data-subject="js" aria-pressed="false" lang="en" dir="ltr">JavaScript</button>
+        <button type="button" class="tab-btn" data-subject="custom" aria-pressed="false">השאלות שלי</button>
+      </nav>
+    </header>
+
+    <!-- Sub-topic & Mode Strip (compact, horizontally scrollable on mobile) -->
+    <div class="filter-strip" role="region" aria-label="סינון נושא">
+      <div id="topicChips" class="chip-row"></div>
+    </div>
+
+    <!-- Chat Stream -->
+    <main id="chatLog" class="chat-log" tabindex="-1" aria-live="polite" aria-relevant="additions"></main>
+
+    <!-- Composer Bar -->
+    <footer class="composer-bar">
+      <div class="quick-actions" id="quickActions">
+        <button type="button" id="hintBtn" class="chip-action">רמז</button>
+        <button type="button" id="mistakesBtn" class="chip-action">חזרה על טעויות (<span id="mistakesCount">0</span>)</button>
+        <button type="button" id="nextBtn" class="chip-action primary-chip" hidden>הבנתי · שאלה הבאה</button>
+      </div>
+
+      <form id="chatForm" class="composer-form" novalidate>
+        <label for="chatInput" class="visually-hidden">תשובה או פקודה לבוט</label>
+        <input
+          id="chatInput"
+          name="message"
+          type="text"
+          class="composer-input"
+          placeholder="הקלידי תשובה או פקודה (רמז / הבא / סיכום)..."
+          autocomplete="off"
+          enterkeyhint="send"
+          maxlength="400"
+        />
+        <button type="submit" id="sendBtn" class="send-btn">שלחי</button>
+      </form>
+    </footer>
+  </div>
+
+  <!-- Tools / Custom Question / Backup Dialog -->
+  <dialog id="toolsDialog" class="modal-dialog" closedby="any" aria-labelledby="toolsTitle">
+    <div class="modal-header">
+      <h1 id="toolsTitle" class="modal-title">הוספת שאלה וניהול</h1>
+      <button type="button" id="closeToolsBtn" class="icon-btn" aria-label="סגירת חלון">✕</button>
+    </div>
+
+    <div class="modal-body">
+      <section class="modal-section">
+        <h2 class="section-title">הוספת שאלה משלך</h2>
+        <form id="addQuestionForm" class="stack-form" novalidate>
+          <div class="field">
+            <label for="qTopic">נושא / תגית</label>
+            <input id="qTopic" name="topic" type="text" required maxlength="60" placeholder="למשל: פסיכומטרי / תנ״ך / אזרחות" />
+          </div>
+
+          <div class="field">
+            <label for="qText">השאלה</label>
+            <textarea id="qText" name="question" rows="2" required maxlength="300" placeholder="כתבי כאן את השאלה..."></textarea>
+          </div>
+
+          <div class="field">
+            <label for="qType">סוג שאלה</label>
+            <select id="qType" name="type">
+              <option value="open">שאלה פתוחה (בדיקת מילות מפתח)</option>
+              <option value="mcq">שאלה אמריקאית (4 תשובות)</option>
+            </select>
+          </div>
+
+          <div id="openFields" class="stack-fields">
+            <div class="field">
+              <label for="qKeywords">מילות מפתח לתשובה נכונה (מופרדות בפסיק)</label>
+              <input id="qKeywords" name="keywords" type="text" maxlength="200" placeholder="למשל: הפרדת רשויות, הגבלת השלטון" />
+            </div>
+            <div class="field">
+              <label for="qModelAnswer">תשובה מלאה / הסבר</label>
+              <textarea id="qModelAnswer" name="modelAnswer" rows="2" maxlength="400" placeholder="הסבר קצר שיופיע אחרי הבדיקה..."></textarea>
+            </div>
+          </div>
+
+          <div id="mcqFields" class="stack-fields" hidden>
+            <div class="field">
+              <label for="qOpt0">תשובה נכונה</label>
+              <input id="qOpt0" name="opt0" type="text" maxlength="160" placeholder="האפשרות הנכונה" />
+            </div>
+            <div class="field">
+              <label for="qOpt1">מסיח 1</label>
+              <input id="qOpt1" name="opt1" type="text" maxlength="160" placeholder="תשובה שגויה 1" />
+            </div>
+            <div class="field">
+              <label for="qOpt2">מסיח 2</label>
+              <input id="qOpt2" name="opt2" type="text" maxlength="160" placeholder="תשובה שגויה 2" />
+            </div>
+            <div class="field">
+              <label for="qOpt3">מסיח 3 (אופציונלי)</label>
+              <input id="qOpt3" name="opt3" type="text" maxlength="160" placeholder="תשובה שגויה 3" />
+            </div>
+            <div class="field">
+              <label for="qMcqExplain">הסבר קצר</label>
+              <input id="qMcqExplain" name="mcqExplain" type="text" maxlength="300" placeholder="למה זו התשובה הנכונה?" />
+            </div>
+          </div>
+
+          <p id="formError" class="form-error" role="alert" hidden></p>
+          <button type="submit" class="primary-btn">שמירת שאלה</button>
+        </form>
+      </section>
+
+      <section class="modal-section divider-top">
+        <h2 class="section-title">גיבוי והתקדמות</h2>
+        <div class="btn-row">
+          <button type="button" id="exportBtn" class="secondary-btn">ייצוא גיבוי (JSON)</button>
+          <label for="importInput" class="secondary-btn file-btn">ייבוא גיבוי</label>
+          <input id="importInput" type="file" accept="application/json,.json" class="visually-hidden" />
+        </div>
+        <div class="btn-row" style="margin-top: 0.5rem;">
+          <button type="button" id="resetProgressBtn" class="danger-btn">איפוס התקדמות וטעויות</button>
+        </div>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- Confirmation Dialog for Destructive Reset -->
+  <dialog id="confirmResetDialog" class="modal-dialog compact-dialog" closedby="any" aria-labelledby="confirmResetTitle">
+    <h1 id="confirmResetTitle" class="modal-title">לאפס את ההתקדמות?</h1>
+    <p class="confirm-text">הרצף, הניקוד ורשימת הטעויות יתאפסו. השאלות שהוספת בעצמך יישמרו.</p>
+    <form method="dialog" class="confirm-actions">
+      <button type="submit" value="cancel" class="secondary-btn" autofocus>ביטול</button>
+      <button type="submit" value="confirm" class="danger-btn">כן, לאפס</button>
+    </form>
+  </dialog>
+
+  <!-- Polite status announcer -->
+  <div id="srStatus" class="visually-hidden" aria-live="polite"></div>
+
+  <script src="data/civics.js"></script>
+  <script src="data/javascript.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
