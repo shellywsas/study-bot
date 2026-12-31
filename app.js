@@ -1,4 +1,4 @@
-/* Study Bot — True Conversational Chat & Quiz Engine (100% client-side, zero APIs) */
+/* Study Bot — Rich Conversational Engine (Context Memory, Fuzzy Hebrew NLU, Bagrut Definitions) */
 (() => {
   'use strict';
 
@@ -7,24 +7,31 @@
   const SUBJECT_META = {
     civics: {
       title: 'בוט אזרחות',
-      subtitle: 'מיקוד תשפ״ז (34281) · שאלי כל שאלה על החומר או בקשי שאתחיל לבחון אותך',
+      subtitle: 'מיקוד תשפ״ז (34281) · ניסוחי בגרות מדויקים, השוואות ותרגול בשיחה',
       themeColor: '#F2EADB',
-      placeholder: 'שאלי משהו באזרחות (למשל: מה זה סטטוס קוו?) או כתבי "תבחן אותי"...',
-      greeting: 'היי! אני כאן איתך באזרחות (מיקוד תשפ״ז).\nאפשר פשוט לדבר איתי ולשאול על כל מושג מהחומר — למשל "מה ההבדל בין הבחנה לאפליה?" או "תסביר על בג״ץ" — ואם בא לך תרגול, פשוט תגידי "תבחן אותי".'
+      placeholder: 'דברי איתי חופשי: "מה זה סטטוס קוו?", "מה ההבדל בין הבחנה לאפליה?", "תבחן אותי"...',
+      greeting:
+        'היי! אני כאן איתך באזרחות (מיקוד תשפ״ז 34281).\n' +
+        'אפשר ממש לדבר איתי: לשאול על כל מושג ולקבל ניסוח מדויק לבגרות, לבקש דוגמה או הסבר פשוט, לשאול מה ההבדל בין שני מושגים, מה ירד מהמיקוד, או להגיד "תבחן אותי".\n\n' +
+        'מאיפה בא לך להתחיל?'
     },
     js: {
       title: 'בוט JavaScript',
-      subtitle: 'יסודות JS לפרויקט · שאלי על קוד, מערכים ו-DOM או בקשי תרגול',
+      subtitle: 'יסודות JS לפרויקט · הסברים, דוגמאות קוד ותרגול בשיחה',
       themeColor: '#E5EFE5',
-      placeholder: 'שאלי משהו ב-JS (למשל: מה זה map? / מה ההבדל בין let ל-const?)...',
-      greeting: 'היי! עברנו ל-JavaScript.\nשאלי אותי על כל נושא בסיסי לפרויקט (משתנים, פונקציות, map/filter, DOM, localStorage), או כתבי "תבחן אותי" לתרגול עם קטעי קוד.'
+      placeholder: 'שאלי על JS: "מה זה map?", "למה textContent?", "תן דוגמה ל-arrow function"...',
+      greeting:
+        'היי! עברנו ל-JavaScript.\n' +
+        'אפשר לשאול אותי על כל מושג בסיסי לפרויקט (let/const, פונקציות חץ, map/filter, DOM, localStorage, async/await), לבקש דוגמת קוד, או להגיד "תבחן אותי".'
     },
     custom: {
       title: 'השאלות שלי',
       subtitle: 'תרגול על שאלות שהוספת בעצמך לכל מקצוע',
       themeColor: '#F2EADB',
       placeholder: 'כתבי "תבחן אותי" או פתחי "הוספת שאלה" מהתפריט...',
-      greeting: 'ברוכה הבאה ל"השאלות שלי".\nכאן אפשר לתרגל שאלות שאת מוסיפה בעצמך (לכל מקצוע שתרצי) דרך כפתור "הוספת שאלה / גיבוי" בתפריט.'
+      greeting:
+        'ברוכה הבאה ל"השאלות שלי".\n' +
+        'כאן אפשר לתרגל שאלות שאת מוסיפה בעצמך (לכל מקצוע) דרך כפתור "הוספת שאלה / גיבוי" בתפריט.'
     }
   };
 
@@ -41,11 +48,17 @@
   });
 
   let state = loadState();
-  let activeQuestion = null; // null = free conversation mode
+  let activeQuestion = null;
   let awaitingNext = false;
-  let hintUsed = false;
   let isTyping = false;
   let typingTimer = null;
+
+  // Conversation context memory
+  const ctx = {
+    lastEntry: null,
+    lastTopic: null,
+    suggestedEntryIds: []
+  };
 
   const els = {
     html: document.documentElement,
@@ -110,9 +123,7 @@
 
   function announce(text) {
     els.srStatus.textContent = '';
-    requestAnimationFrame(() => {
-      els.srStatus.textContent = text;
-    });
+    requestAnimationFrame(() => { els.srStatus.textContent = text; });
   }
 
   function getBank(subject = state.subject) {
@@ -137,6 +148,31 @@
       .replace(/[״"׳'`.,!?;:()\-–—?]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  // Strip common Hebrew prefix letters (ה, ב, ל, מ, כ, ו, ש) for smarter matching
+  function stripHePrefix(word) {
+    if (word.length >= 4 && /^[הבלמכוש]/.test(word)) {
+      return word.slice(1);
+    }
+    return word;
+  }
+
+  // Small edit-distance helper for typo tolerance (max distance 1-2)
+  function isCloseWord(a, b) {
+    if (a === b) return true;
+    if (a.length < 4 || b.length < 4) return false;
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, diffs = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      diffs++;
+      if (diffs > 1) return false;
+      if (a.length > b.length) i++;
+      else if (b.length > a.length) j++;
+      else { i++; j++; }
+    }
+    return true;
   }
 
   function closeMobileDrawer() {
@@ -187,10 +223,11 @@
       btn.addEventListener('click', () => {
         state.topic = topic;
         state.mistakesOnly = false;
+        ctx.lastTopic = topic === 'הכל' ? null : topic;
         saveState();
         updateChrome();
         closeMobileDrawer();
-        botReply(`עברנו לנושא: ${topic}.\nרוצה שאסביר לך עליו בקצרה, או שאתחיל ישר בשאלה?`);
+        botReply(`עברנו לנושא: ${topic}.\nבא לך שאסכם לך את המושגים החשובים בו לניסוח בגרות, או שאתחיל בשאלה?`);
       });
       els.topicList.appendChild(btn);
     });
@@ -225,13 +262,10 @@
     }
 
     if (activeQuestion) {
-      makeChip('רמז', () => {
-        addUserMessage('תן לי רמז');
-        showHint();
-      });
+      makeChip('רמז', () => { addUserMessage('תן לי רמז'); showHint(); });
       makeChip('דלג לשאלה הבאה', () => {
         addUserMessage('דלג');
-        botReply(`סבבה, הנה התשובה בקצרה:\n${getAnswerSummary(activeQuestion)}`, 'דילוג', '', '', () => {
+        botReply(`סבבה, הנה התשובה המדויקת:\n${getAnswerSummary(activeQuestion)}`, 'דילוג', '', '', () => {
           askQuestionFromChat();
         });
       });
@@ -245,15 +279,31 @@
       return;
     }
 
-    // Idle / Free conversation chips
+    // Contextual follow-up chips right after an explanation!
+    if (ctx.lastEntry) {
+      makeChip('תן דוגמה לזה', () => sendUserPrompt('תן דוגמה'));
+      makeChip('תסביר יותר פשוט', () => sendUserPrompt('תסביר יותר פשוט'));
+      makeChip('טיפ לבגרות', () => sendUserPrompt('טיפ לבגרות'));
+      makeChip('תבחן אותי על זה', () => {
+        if (ctx.lastEntry.relatedTopic) {
+          state.topic = ctx.lastEntry.relatedTopic;
+          updateChrome();
+        }
+        addUserMessage('תבחן אותי על זה');
+        askQuestionFromChat();
+      }, true);
+      return;
+    }
+
+    // Default free-chat suggestions
     makeChip('תבחן אותי', () => {
       addUserMessage('תבחן אותי');
       askQuestionFromChat();
     }, true);
 
     if (state.subject === 'civics') {
-      makeChip('הסבר על 8 העקרונות', () => sendUserPrompt('תסביר על 8 העקרונות'));
-      makeChip('הבחנה מול אפליה', () => sendUserPrompt('מה ההבדל בין הבחנה לאפליה?'));
+      makeChip('איך מנסחים תשובה בבגרות?', () => sendUserPrompt('איך עונים ומנסחים תשובה בבגרות?'));
+      makeChip('מה במיקוד ומה ירד?', () => sendUserPrompt('מה במיקוד ומה ירד?'));
     } else if (state.subject === 'js') {
       makeChip('הסבר על map ו-filter', () => sendUserPrompt('תסביר לי על map ו-filter'));
       makeChip('let מול const', () => sendUserPrompt('מה ההבדל בין let ל-const?'));
@@ -330,8 +380,6 @@
       clearTimeout(typingTimer);
       typingTimer = null;
     }
-
-    // Remove any lingering typing indicator
     const oldTyping = els.chatLog.querySelector('[data-typing="true"]');
     if (oldTyping) oldTyping.remove();
 
@@ -355,8 +403,9 @@
       isTyping = false;
       typingTimer = null;
       const rendered = createBotBubble(text, tag, variant, code);
+      renderQuickChips();
       if (typeof afterRender === 'function') afterRender(rendered);
-    }, 340);
+    }, 320);
   }
 
   function pickNextQuestion(preferredType = null) {
@@ -394,11 +443,9 @@
     const q = pickNextQuestion(preferredType);
     activeQuestion = q;
     awaitingNext = false;
-    hintUsed = false;
 
     if (!q) {
       if (state.subject === 'custom' && state.customQuestions.length === 0) {
-        renderQuickChips();
         botReply('עדיין אין לך שאלות אישיות שמורות. לחצי על "הוספת שאלה חדשה" למטה כדי להוסיף את הראשונה!');
         return;
       }
@@ -409,12 +456,10 @@
         botReply('איזה יופי — ניקית את כל הטעויות בנושא הזה! 🏆 רוצה שאמשיך עם שאלה רגילה?');
         return;
       }
-      renderQuickChips();
       botReply('לא מצאתי שאלות בנושא הזה כרגע. נסי לבחור "הכל" מהתפריט.');
       return;
     }
 
-    renderQuickChips();
     const modeLabel = q.type === 'mcq' ? 'אמריקאי' : 'שאלה פתוחה';
     const tag = `${q.topic} · ${modeLabel}${state.mistakesOnly ? ' · חזרה על טעות' : ''}`;
 
@@ -485,18 +530,27 @@
       );
       announce('תשובה שגויה');
     }
-    renderQuickChips();
   }
 
   function evaluateOpenAnswer(q, userInput) {
     const norm = normalizeText(userInput);
+    const words = norm.split(' ').filter(Boolean);
+    const strippedWords = words.map(stripHePrefix);
     const groups = Array.isArray(q.keywords) ? q.keywords : [];
     const matched = [];
     const missing = [];
 
     groups.forEach(group => {
       const variants = Array.isArray(group) ? group : [group];
-      const hit = variants.some(v => norm.includes(normalizeText(v)));
+      const hit = variants.some(v => {
+        const nv = normalizeText(v);
+        if (norm.includes(nv)) return true;
+        const vWords = nv.split(' ').filter(Boolean);
+        return vWords.every(vw =>
+          words.some(w => isCloseWord(w, vw)) ||
+          strippedWords.some(sw => isCloseWord(sw, stripHePrefix(vw)))
+        );
+      });
       if (hit) matched.push(variants[0]);
       else missing.push(variants[0]);
     });
@@ -515,17 +569,17 @@
       recordOutcome(q.id, 'correct');
       let msg = `✅ תשובה מצוינת! זיהיתי את הנקודות המרכזיות (${res.matched.join(', ')}).`;
       if (res.missing.length > 0) {
-        msg += `\n\nטיפ לדיוק מלא: כדאי לציין גם ${res.missing.join(', ')}.`;
+        msg += `\n\nטיפ לדיוק מלא בבגרות: כדאי לציין גם ${res.missing.join(', ')}.`;
       }
-      msg += `\n\nתשובה מלאה:\n${q.modelAnswer}`;
+      msg += `\n\nניסוח מלא לבגרות:\n${q.modelAnswer}`;
       botReply(msg, 'בדיקה', 'ok');
     } else if (res.status === 'partial') {
       recordOutcome(q.id, 'partial');
       botReply(
         `⚠️ כמעט — תשובה חלקית (שמרתי לחזרה).\n\n` +
         `מה צדקת: ${res.matched.join(', ')}.\n` +
-        `מה חסר: ${res.missing.join(', ')}.\n\n` +
-        `תשובה מלאה:\n${q.modelAnswer}`,
+        `מה חסר כדי לא לאבד נקודות: ${res.missing.join(', ')}.\n\n` +
+        `ניסוח מלא לבגרות:\n${q.modelAnswer}`,
         'בדיקה',
         'warn'
       );
@@ -534,12 +588,11 @@
       botReply(
         `❌ חסרים כאן המושגים המרכזיים (שמרתי לחזרה).\n\n` +
         `מילות מפתח חשובות: ${res.missing.join(', ')}.\n\n` +
-        `תשובה מלאה:\n${q.modelAnswer}`,
+        `ניסוח מלא לבגרות:\n${q.modelAnswer}`,
         'בדיקה',
         'err'
       );
     }
-    renderQuickChips();
   }
 
   function getAnswerSummary(q) {
@@ -551,99 +604,192 @@
       botReply('כרגע אין שאלה פתוחה. תגידי "תבחן אותי" אם בא לך שאלה חדשה!');
       return;
     }
-    hintUsed = true;
     botReply(`💡 רמז: ${activeQuestion.hint || 'נסי לחשוב על המושג המרכזי בשאלה.'}`, 'רמז');
   }
 
-  // Search Knowledge Base & Question Banks for free-form explanations
-  function searchKnowledge(normText) {
-    const tokens = normText.split(' ').filter(w => w.length >= 2);
+  // Fuzzy multi-match Knowledge Base search
+  function findKnowledgeMatches(normText) {
+    const rawTokens = normText.split(' ').filter(w => w.length >= 2);
+    const tokens = rawTokens.map(stripHePrefix);
     const kb = getKnowledge();
 
-    let best = null;
-    let bestScore = 0;
-
-    kb.forEach(entry => {
+    const scored = kb.map(entry => {
       let score = 0;
+      const titleNorm = normalizeText(entry.title);
+
       entry.triggers.forEach(tr => {
         const nt = normalizeText(tr);
         if (normText.includes(nt)) {
-          score += nt.length >= 5 ? 6 : 4;
+          score += nt.length >= 5 ? 8 : 5;
         } else {
-          tokens.forEach(tok => {
-            if (nt.includes(tok) && tok.length >= 3) score += 1.5;
+          const trWords = nt.split(' ').filter(w => w.length >= 2).map(stripHePrefix);
+          trWords.forEach(tw => {
+            if (tokens.some(tk => tk === tw || isCloseWord(tk, tw))) {
+              score += 2.5;
+            }
           });
         }
       });
-      if (entry.subject === state.subject && score > 0) score += 1;
-      if (score > bestScore) {
-        bestScore = score;
-        best = entry;
-      }
-    });
 
-    if (best && bestScore >= 3) {
-      return { type: 'kb', entry: best };
-    }
-
-    // Fallback: search inside all questions/explanations
-    const allQs = [...getBank('civics'), ...getBank('js'), ...state.customQuestions];
-    let bestQ = null;
-    let bestQScore = 0;
-    allQs.forEach(q => {
-      const hay = normalizeText(`${q.topic} ${q.question} ${q.explanation || ''} ${q.modelAnswer || ''}`);
-      let sc = 0;
-      tokens.forEach(tok => {
-        if (tok.length >= 3 && hay.includes(tok)) sc += 1;
+      tokens.forEach(tk => {
+        if (tk.length >= 3 && titleNorm.includes(tk)) score += 1.5;
       });
-      if (sc > bestQScore) {
-        bestQScore = sc;
-        bestQ = q;
-      }
-    });
 
-    if (bestQ && bestQScore >= 2) {
-      return { type: 'q', q: bestQ };
-    }
+      if (entry.subject === state.subject && score > 0) score += 1;
+      return { entry, score };
+    }).filter(x => x.score >= 2.5).sort((a, b) => b.score - a.score);
 
-    return null;
+    return scored;
   }
 
-  // Conversational Intent Router
+  function findWeakestTopic() {
+    const bank = getBank();
+    const mSet = new Set(state.mistakes);
+    const counts = {};
+    bank.forEach(q => {
+      if (mSet.has(q.id)) counts[q.topic] = (counts[q.topic] || 0) + 1;
+    });
+    const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+    return sorted[0] || null;
+  }
+
+  // Main Conversational Router
   function handleConversationalMessage(raw) {
     const norm = normalizeText(raw);
 
-    // 1. Greetings & Small talk
-    if (/^(היי|הי|שלום|אהלן|יו|בוקר טוב|ערב טוב|מה קורה|מה נשמע|מה שלומך)/.test(norm)) {
+    // 1. Contextual Follow-ups on the last explained concept!
+    if (ctx.lastEntry) {
+      if (/(דוגמה|דוגמא|תדגים|איך זה נראה באירוע)/.test(norm) && norm.length < 35) {
+        botReply(
+          `דוגמה ל"${ctx.lastEntry.title}":\n\n${ctx.lastEntry.example}`,
+          'דוגמה ברמת בגרות',
+          '',
+          ctx.lastEntry.code || ''
+        );
+        return;
+      }
+      if (/(לא הבנתי|פשוט|במילים פשוטות|תפשט|בקצרה|אמל״ק|אמלק)/.test(norm) && norm.length < 40) {
+        botReply(
+          `במילים פשוטות על "${ctx.lastEntry.title}":\n\n${ctx.lastEntry.simple}`,
+          'הסבר פשוט'
+        );
+        return;
+      }
+      if (/(טיפ|איך זוכרים|על מה מורידים|מה חשוב לזכור)/.test(norm) && norm.length < 40) {
+        botReply(
+          `🎯 טיפ חשוב על "${ctx.lastEntry.title}":\n\n${ctx.lastEntry.bagrutTip}`,
+          'טיפ לבגרות'
+        );
+        return;
+      }
+      if (/(ניסוח|הגדרה מלאה|איך לכתוב בבגרות|תנסח)/.test(norm) && norm.length < 40) {
+        botReply(
+          `הנה הניסוח המלא והמדויק לבגרות:\n\n${ctx.lastEntry.definition}`,
+          ctx.lastEntry.title
+        );
+        return;
+      }
+    }
+
+    // 2. Natural Small Talk & Emotional Support
+    if (/^(היי|הי|שלום|אהלן|יו|הלו|בוקר טוב|צהריים טובים|ערב טוב|לילה טוב)/.test(norm)) {
+      ctx.lastEntry = null;
       botReply(
-        'היי! הכל מעולה אצלי 😊\nאיך בא לך שנעבוד עכשיו — לשאול אותי שאלה על מושג, או שאתחיל לזרוק לך שאלות תרגול?'
+        'היי! איזה כיף שבאת 😊\nמה בא לך שנעשה עכשיו — לעבור על ניסוח של מושג, לבדוק מה במיקוד, או שאתחיל לזרוק לך שאלות?'
       );
       return;
     }
 
-    if (/(אין לי כוח|עייפה|קשה לי|נמאס לי|אין כוח|מתוסכלת)/.test(norm)) {
+    if (/(מה קורה|מה נשמע|מה שלומך|איך הולך|מה איתך)/.test(norm)) {
       botReply(
-        'מבין אותך לגמרי, במיוחד לפני בגרויות 💛\nבואי לא נעשה מזה סיפור גדול — אפשר רק שאלה אחת קלילה באמריקאי, או שתרצי שאסכם לך מושג אחד ב-3 שורות וזהו?'
+        'אצלי הכל אש, מוכן לעזור לך להפציץ! 💪\nאיך את מרגישה עם החומר עכשיו? יש נושא שיושב עלייך ובא לך שנעשה בו סדר?'
       );
       return;
     }
 
-    if (/(תודה|מעולה|אחלה|סבבה|תותח|יאללה)/.test(norm) && norm.length < 22) {
-      botReply('בכיף! תגידי לי מה בא לך עכשיו — עוד הסבר, או "תבחן אותי"?');
-      return;
-    }
-
-    if (/(מה אתה יודע|עזרה|מה אפשר לעשות|איך עובדים)/.test(norm)) {
+    if (/(אין לי כוח|עייפה|קשה לי|נמאס לי|אין כוח|מתוסכלת|משעמם לי|בלחץ|לחוצה|מפחדת מהמבחן|לא זוכרת כלום)/.test(norm)) {
       botReply(
-        'אני כאן גם כדי לדבר ולהסביר, וגם כדי לבחון אותך:\n' +
-        '• תשאלי חופשי: "מה זה אקטיביזם שיפוטי?", "תסביר על map ב-js", "מה ההבדל בין הבחנה לאפליה?"\n' +
-        '• תבקשי תרגול: "תבחן אותי", "שאלה אמריקאית", "שאלה פתוחה", "חזרה על טעויות"\n' +
-        '• תבדקי התקדמות: "סיכום"'
+        'לגמרי מבין אותך, זה עמוס ולחוץ וזה טבעי לגמרי 💛\n' +
+        'בואי לא ננסה לבלוע את כל החומר בבת אחת. נבחר רק **דבר קטן אחד** ל-3 דקות:\n' +
+        '• רוצה שאזכיר לך מושג אחד קצר ב-3 שורות?\n' +
+        '• או רק שאלה אמריקאית אחת קלילה כדי להיכנס לקצב?'
       );
       return;
     }
 
-    // 2. Subject switching
+    if (/(מי אתה|מה אתה|איך קוראים לך|אתה ai|אתה בינה)/.test(norm)) {
+      botReply(
+        'אני בוט הלימודים האישי שלך! אני עובד 100% בחינם ישירות בדפדפן שלך (בלי AI חיצוני ובלי עלויות), ובתוך המוח שלי יושבים כל מושגי המיקוד באזרחות (תשפ״ז 34281) בניסוחי בגרות + יסודות JavaScript.'
+      );
+      return;
+    }
+
+    if (/^(תודה|תודה רבה|מעולה|אחלה|סבבה|תותח|יאללה|מושלם|מגניב|יופי)$/.test(norm)) {
+      botReply('בכיף גדול! מה השלב הבא — עוד מושג, דוגמה, או "תבחן אותי"?');
+      return;
+    }
+
+    // 3. Meta-Study Questions (Mikud, How to answer Bagrut, Study Plan, Weak spots)
+    if (/(איך עונים|איך מנסחים|מבנה תשובה|שאלת אירוע|זיהוי הסבר)/.test(norm)) {
+      ctx.lastEntry = null;
+      botReply(
+        'המבנה המנצח לשאלת אירוע בבגרות באזרחות (3 שלבים חובה — על כל אחד יש ניקוד!):\n\n' +
+        '1. ציין: כותבים במפורש ובמדויק את שם המושג/הזכות/העיקרון (אם זו נגזרת — כותבים גם את זכות האב וגם את הנגזרת!).\n' +
+        '2. הצג (הגדר): מגדירים את המושג במלואו ובצורה כללית (בלי קשר לאירוע עדיין) — עם כל מילות המפתח.\n' +
+        '3. הסבר (קשר לאירוע): מחברים בין ההגדרה לבין הפרטים והציטוט מהאירוע ("באירוע מתואר ש... וזה מבטא את...").\n\n' +
+        'רוצה שאתן לך שאלה פתוחה אחת כדי שתתרגלי את הניסוח הזה?',
+        'איך עונים בבגרות (34281)'
+      );
+      return;
+    }
+
+    if (/(מיקוד|מה ירד|מה יש בבגרות|איזה נושאים|רשימת נושאים)/.test(norm)) {
+      ctx.lastEntry = null;
+      botReply(
+        'הנה סיכום המיקוד הרשמי לתשפ״ז (שאלון 34281):\n\n' +
+        '✅ בפנים:\n' +
+        '• פרק 1: רקע היסטורי, מגילת העצמאות, לאומיות (אתנית ואזרחית), עמדות דתיות ולאומיות, מיעוטים (3 היבטים) והשסע הלאומי (דרכי התמודדות).\n' +
+        '• פרק 2: מאפיינים יהודיים (שבות, הלאום, יסודות המשפט, עבודה ומנוחה, חג המצות, בתי דין רבניים, נאצים, סטטוס קוו ותפוצות), זכויות טבעיות (כח החשק), פוליטיות וקבוצתיות, ליברלית מול סוציאל-דמוקרטית, דמוקרטיה מתגוננת, מעצר מנהלי ו-8 העקרונות (כח משה, אר״י, עבריינות שלטונית ופקודה בלתי חוקית בעליל).\n' +
+        '• פרק 3: חוקי יסוד (כבוד האדם, הלאום), כנסת (6 תפקידים), ממשלה (4 תפקידים + אחריות משותפת ומיניסטריאלית), ורשות שופטת (אי-תלות, בג״ץ, מהפכה חוקתית, ביקורת שיפוטית ואקטיביזם).\n\n' +
+        '❌ ירדו מהמיקוד (אל תבזבזי עליהם זמן!):\n' +
+        'זכויות חברתיות-כלכליות, חוק האזרחות, חוק יסוד חופש העיסוק, תהליך חקיקה ראשית, דמוקרטיה ישירה/עקיפה, עבריינות אידאולוגית/סרבנות וגלובליזציה.',
+        'מיקוד בגרות תשפ״ז (34281)'
+      );
+      return;
+    }
+
+    if (/(איפה אני חלשה|מה כדאי לי ללמוד|ממה להתחיל|תוכנית לימוד|על מה לחזור)/.test(norm)) {
+      const weak = findWeakestTopic();
+      if (weak) {
+        botReply(
+          `לפי התרגול שלך עד עכשיו, הנושא עם הכי הרבה טעויות פתוחות הוא **"${weak[0]}"** (${weak[1]} שאלות).\n` +
+          `הייתי ממליץ שנתחיל בלסגור את הטעויות שם — כתבי "טעויות" ונתקתק אותן!`
+        );
+      } else {
+        botReply(
+          'כדי להתחיל חכם באזרחות, אני ממליץ על הסדר הזה:\n' +
+          '1. 8 העקרונות + כ״ח משה ואר״י (הכי חוזרים בבגרות)\n' +
+          '2. זכויות כח החשק + הבחנה/אפליה/העדפה מתקנת\n' +
+          '3. חוקי יסוד ו-3 הרשויות (בג״ץ, מהפכה חוקתית, אחריות משותפת/מיניסטריאלית)\n' +
+          '4. מגילת העצמאות, לאומיות ומאפיינים יהודיים.\n\n' +
+          'על איזה מהם בא לך שנתמקד עכשיו?'
+        );
+      }
+      return;
+    }
+
+    if (/(מה אתה יודע|עזרה|מה אפשר לעשות|פקודות)/.test(norm)) {
+      botReply(
+        'הנה כל מה שאפשר לעשות איתי בשיחה:\n' +
+        '• לבקש ניסוח מלא לבגרות של כל מושג (למשל: "מה זה אקטיביזם שיפוטי?", "תסביר על סטטוס קוו", "חוקי יסוד")\n' +
+        '• אחרי הסבר — לכתוב "תן דוגמה", "תסביר יותר פשוט", "טיפ לבגרות" או "תבחן אותי על זה"\n' +
+        '• לשאול "מה ההבדל בין X ל-Y?" או "מה במיקוד?" או "איך עונים בבגרות?"\n' +
+        '• לתרגל: "תבחן אותי", "שאלה אמריקאית", "שאלה פתוחה", "טעויות", "סיכום"'
+      );
+      return;
+    }
+
+    // 4. Subject Switching
     if (/^(אזרחות|עבור לאזרחות|בואי אזרחות)$/.test(norm)) {
       switchSubject('civics');
       return;
@@ -653,20 +799,20 @@
       return;
     }
 
-    // 3. Stats / summary
-    if (/(סיכום|מצב|ניקוד|כמה צדקתי|סטטיסטיקה)/.test(norm)) {
+    // 5. Summary / Stats
+    if (/(סיכום מצב|סטטיסטיקה|ניקוד|כמה צדקתי|התקדמות)/.test(norm) || norm === 'סיכום') {
       const pct = state.answered > 0 ? Math.round((state.correct / state.answered) * 100) : 0;
       botReply(
-        `הנה המצב שלך עד עכשיו:\n` +
+        `המצב שלך עד עכשיו:\n` +
         `• ענית על ${state.answered} שאלות (${state.correct} נכונות · ${pct}%)\n` +
         `• רצף נוכחי: ${state.streak}\n` +
-        `• טעויות שמורות לחזרה במקצוע הזה: ${getSubjectMistakeCount()}`,
-        'סיכום'
+        `• טעויות שמורות לחזרה במקצוע זה: ${getSubjectMistakeCount()}`,
+        'סיכום התקדמות'
       );
       return;
     }
 
-    // 4. Mistakes mode
+    // 6. Mistakes mode
     if (/(טעויות|חזרה על טעויות)/.test(norm)) {
       const count = getSubjectMistakeCount();
       if (count === 0) {
@@ -682,55 +828,98 @@
       return;
     }
 
-    // 5. Explicit quiz triggers
-    if (/(תבחן|בחינה|שאלה|תרגול|אמריקאי|אמריקאית|פתוחה|בואי נתרגל|הבא|הבנתי|עוד שאלה|כן)/.test(norm)) {
-      if (norm === 'כן' && !awaitingNext && !activeQuestion) {
-        askQuestionFromChat();
-        return;
-      }
-      if (norm !== 'כן') {
-        const pref = /(אמריקאי|אמריקאית)/.test(norm) ? 'mcq' : /(פתוחה)/.test(norm) ? 'open' : null;
-        askQuestionFromChat(pref);
-        return;
-      }
+    // 7. Quiz Triggers (only if not asking "מה זה / תסביר / הבדל")
+    const isExplanationAsk = /(מה זה|מהו|מהי|תסביר|הסבר|הגדרה|ניסוח|מה ההבדל|השווה|תסכם)/.test(norm);
+    if (!isExplanationAsk && /(תבחן|בחינה|תן שאלה|שאלה חדשה|עוד שאלה|בואי נתרגל|אמריקאי|אמריקאית|פתוחה|הבא|הבנתי)/.test(norm)) {
+      const pref = /(אמריקאי|אמריקאית)/.test(norm) ? 'mcq' : /(פתוחה)/.test(norm) ? 'open' : null;
+      askQuestionFromChat(pref);
+      return;
+    }
+    if (norm === 'כן' || norm === 'יאללה שאלה' || norm === 'בואי') {
+      askQuestionFromChat();
+      return;
     }
 
-    // 6. Stop quiz / return to chat
+    // 8. Stop quiz
     if (/(עצור|די|מספיק|חזרה לשיחה)/.test(norm)) {
       activeQuestion = null;
       awaitingNext = false;
-      renderQuickChips();
       botReply('עצרנו את התרגול. אפשר לשאול אותי כל שאלה על החומר או סתם לדבר.');
       return;
     }
 
-    // 7. Free-text Question Answering (Knowledge Base)
-    const found = searchKnowledge(norm);
-    if (found) {
-      if (found.type === 'kb') {
-        const e = found.entry;
+    // 9. Knowledge Base Search (including comparisons between 2 concepts!)
+    const matches = findKnowledgeMatches(norm);
+    if (matches.length > 0) {
+      const wantsCompare = /(הבדל|מול|לעומת|השווה|השוואה)/.test(norm);
+      if (wantsCompare && matches.length >= 2 && matches[1].score >= 4) {
+        const a = matches[0].entry;
+        const b = matches[1].entry;
+        ctx.lastEntry = a;
         botReply(
-          `${e.summary}\n\nרוצה שאבחן אותך על "${e.relatedTopic}"? (כתבי "כן" או "תבחן אותי")`,
-          e.title,
-          '',
-          e.code || ''
+          `הנה ההשוואה המדויקת לבגרות:\n\n` +
+          `1) ${a.title}:\n${a.simple}\n\n` +
+          `2) ${b.title}:\n${b.simple}\n\n` +
+          `רוצה שארחיב עם הניסוח המלא של אחד מהם או שאבחן אותך על זה?`,
+          'השוואה בין מושגים'
         );
-      } else {
-        const q = found.q;
-        botReply(
-          `מצאתי משהו רלוונטי מהחומר (${q.topic}):\n\n${getAnswerSummary(q)}\n\nרוצה שאתן לך שאלה על הנושא הזה?`,
-          q.topic,
-          '',
-          q.code || ''
-        );
+        return;
       }
+
+      const best = matches[0].entry;
+      ctx.lastEntry = best;
+      const wantsSimple = /(פשוט|בקצרה|אמלק)/.test(norm);
+      const wantsExample = /(דוגמה|דוגמא)/.test(norm);
+      const wantsTip = /(טיפ|איך זוכרים)/.test(norm);
+
+      let body = best.definition;
+      let tag = `${best.title} · ניסוח לבגרות`;
+      if (wantsSimple) {
+        body = `${best.simple}\n\n(אם תרצי את הניסוח המלא לבגרות, כתבי "ניסוח מלא")`;
+        tag = `${best.title} · הסבר פשוט`;
+      } else if (wantsExample) {
+        body = `${best.example}\n\n🎯 טיפ: ${best.bagrutTip}`;
+        tag = `${best.title} · דוגמה`;
+      } else if (wantsTip) {
+        body = `${best.bagrutTip}`;
+        tag = `${best.title} · טיפ לבגרות`;
+      }
+
+      botReply(body, tag, '', best.code || '');
       return;
     }
 
-    // 8. Honest, helpful fallback
+    // 10. Secondary search inside all questions/explanations
+    const rawTokens = norm.split(' ').filter(w => w.length >= 3).map(stripHePrefix);
+    const allQs = [...getBank('civics'), ...getBank('js'), ...state.customQuestions];
+    let bestQ = null;
+    let bestQScore = 0;
+    allQs.forEach(q => {
+      const hay = normalizeText(`${q.topic} ${q.question} ${q.explanation || ''} ${q.modelAnswer || ''}`);
+      let sc = 0;
+      rawTokens.forEach(tk => { if (hay.includes(tk)) sc += 1; });
+      if (sc > bestQScore) { bestQScore = sc; bestQ = q; }
+    });
+
+    if (bestQ && bestQScore >= 2) {
+      botReply(
+        `מצאתי נקודה קרובה מהחומר (${bestQ.topic}):\n\n${getAnswerSummary(bestQ)}\n\nזה מה שחיפשת, או שהתכוונת למשהו אחר?`,
+        bestQ.topic,
+        '',
+        bestQ.code || ''
+      );
+      return;
+    }
+
+    // 11. Smart, Friendly Redirect (never a blunt "didn't understand")
+    const suggestions = state.subject === 'js'
+      ? ['let מול const', 'פונקציות חץ', 'map ו-filter', 'DOM ואירועים']
+      : ['מגילת העצמאות', 'זכויות כח החשק', '8 העקרונות (כח משה ואר״י)', 'חוקי יסוד ובג״ץ'];
+
     botReply(
-      'לא בטוח שהבנתי בדיוק לאיזה מושג התכוונת (אני בוט חינמי שעובד בלי AI חיצוני, אז אני חזק בעיקר בחומר של אזרחות ו-JavaScript).\n\n' +
-      'נסי לכתוב שם של מושג — למשל "סטטוס קוו", "בג״ץ", "כח החשק", "map", "let" — או פשוט כתבי "תבחן אותי"!'
+      `מעניין! על "${raw}" אין לי תשובה חופשית מלאה (כי אני עובד בלי AI חיצוני כדי להישאר 100% בחינם), אבל אני חזק מאוד בניסוחי הבגרות ובתרגול.\n\n` +
+      `אולי התכוונת לאחד מאלה — פשוט תכתבי שם של מושג:\n• ${suggestions.join('\n• ')}\n\n` +
+      `או כתבי "תבחן אותי" ונתחיל לתרגל!`
     );
   }
 
@@ -741,14 +930,10 @@
 
     const norm = normalizeText(clean);
 
-    // Check if user wants a hint, skip, or stop during an active question
     if (activeQuestion && !awaitingNext) {
-      if (['רמז', 'תן לי רמז', 'hint'].includes(norm)) {
-        showHint();
-        return;
-      }
+      if (['רמז', 'תן לי רמז', 'hint'].includes(norm)) { showHint(); return; }
       if (['דלג', 'הבא', 'שאלה הבאה'].includes(norm)) {
-        botReply(`דילגנו! הנה התשובה:\n${getAnswerSummary(activeQuestion)}`, 'דילוג', '', '', () => {
+        botReply(`דילגנו! הנה הניסוח המדויק:\n${getAnswerSummary(activeQuestion)}`, 'דילוג', '', '', () => {
           askQuestionFromChat();
         });
         return;
@@ -756,25 +941,22 @@
       if (/(עצור|די|חזרה לשיחה)/.test(norm)) {
         activeQuestion = null;
         awaitingNext = false;
-        renderQuickChips();
         botReply('עצרנו את התרגול. שאלי אותי כל מה שבא לך!');
         return;
       }
       if (activeQuestion.type === 'open') {
-        // If user asks "מה זה..." mid-question, answer it without grading
-        if (/^(מה זה|תסביר|מה ההבדל)/.test(norm)) {
+        if (/^(מה זה|מהו|מהי|תסביר|מה ההבדל|איך עונים|מיקוד)/.test(norm)) {
           handleConversationalMessage(clean);
           return;
         }
         handleOpenAnswer(activeQuestion, clean);
         return;
       }
-      // If active question is MCQ, still let user ask free questions or remind them to click
-      if (/^(מה זה|תסביר|מה ההבדל|סיכום|היי)/.test(norm)) {
+      if (/^(מה זה|מהו|מהי|תסביר|מה ההבדל|היי|אין לי כוח|מיקוד)/.test(norm)) {
         handleConversationalMessage(clean);
         return;
       }
-      botReply('בשאלה אמריקאית לחצי על אחת האפשרויות למעלה (או כתבי "רמז" / "עצור").');
+      botReply('בשאלה אמריקאית לחצי על אחת האפשרויות למעלה (או כתבי "רמז" / "עצור" כדי לחזור לשיחה).');
       return;
     }
 
@@ -782,13 +964,10 @@
   }
 
   function startFreshConversation() {
-    if (typingTimer) {
-      clearTimeout(typingTimer);
-      typingTimer = null;
-    }
+    if (typingTimer) { clearTimeout(typingTimer); typingTimer = null; }
     activeQuestion = null;
     awaitingNext = false;
-    hintUsed = false;
+    ctx.lastEntry = null;
     els.chatLog.textContent = '';
     updateChrome();
     const meta = SUBJECT_META[state.subject] || SUBJECT_META.civics;
@@ -808,11 +987,8 @@
   // Event bindings
   els.subjectItems.forEach(item => {
     item.addEventListener('click', () => {
-      if (item.dataset.subject !== state.subject) {
-        switchSubject(item.dataset.subject);
-      } else {
-        closeMobileDrawer();
-      }
+      if (item.dataset.subject !== state.subject) switchSubject(item.dataset.subject);
+      else closeMobileDrawer();
     });
   });
 
@@ -820,9 +996,7 @@
   els.closeSidebarBtn.addEventListener('click', closeMobileDrawer);
   els.drawerBackdrop.addEventListener('click', closeMobileDrawer);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && els.sidebar.classList.contains('is-open')) {
-      closeMobileDrawer();
-    }
+    if (e.key === 'Escape' && els.sidebar.classList.contains('is-open')) closeMobileDrawer();
   });
 
   els.clearChatBtn.addEventListener('click', () => {
@@ -1004,6 +1178,6 @@
     }
   }
 
-  // Boot with clean single greeting (no unsolicited quiz dump!)
+  // Boot with clean greeting
   startFreshConversation();
 })();
